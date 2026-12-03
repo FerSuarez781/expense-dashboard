@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel de gastos</title>
+<!--
+  PANEL DE GASTOS — un solo archivo, se abre con doble clic en cualquier navegador.
+  Los datos del CSV están incrustados abajo (bloque id="datos").
+  Para usar datos propios: sustituye el contenido del bloque "datos" por tu CSV y borra la línea id="muestra".
+-->
+<style>
+  :root {
+    --fondo: #F6F7F9;
+    --papel: #FFFFFF;
+    --tinta: #1B2430;
+    --tinta-suave: #5A6674;
+    --linea: #DDE1E6;
+    --barra: #5B6B7C;
+    --alerta: #B3261E;
+    --alerta-fondo: #FBEFEE;
+    --bien: #1E6B3A;
+    --bien-fondo: #EEF5F0;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--fondo);
+    color: var(--tinta);
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 48px 28px 80px; }
+  header { margin-bottom: 32px; }
+  h1 { font-size: 30px; line-height: 1.2; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .periodo { color: var(--tinta-suave); margin: 0; font-size: 17px; }
+  .vigencia { margin: 4px 0 0; font-size: 15px; color: var(--tinta-suave); }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 4px; }
+  .nota { color: var(--tinta-suave); font-size: 15px; margin: 0 0 20px; }
+  section { margin-top: 56px; }
+
+  /* 1. Resumen */
+  .resumen {
+    background: var(--papel);
+    border: 1px solid var(--linea);
+    border-radius: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    overflow: hidden;
+  }
+  .dato { padding: 28px 32px; }
+  .dato + .dato { border-left: 1px solid var(--linea); }
+  .dato .etiqueta { color: var(--tinta-suave); font-size: 15px; margin: 0 0 6px; }
+  .dato .cifra { font-size: 38px; line-height: 1.15; font-weight: 650; margin: 0; letter-spacing: -0.015em; }
+  .dato .detalle { color: var(--tinta-suave); font-size: 15px; margin: 6px 0 0; }
+  .dato .cifra .flecha { font-size: 0.62em; vertical-align: 0.12em; margin-right: 4px; }
+  .dato .palabra { font-size: 18px; font-weight: 650; margin: 4px 0 0; color: var(--tinta-suave); }
+  .alerta { background: var(--alerta-fondo); }
+  .alerta .cifra, .alerta .detalle, .alerta .palabra, .mal .cifra, .mal .palabra { color: var(--alerta); }
+  .bien { background: var(--bien-fondo); }
+  .bien .cifra, .bien .palabra { color: var(--bien); }
+  .aviso { margin: 14px 2px 0; font-size: 15px; color: var(--tinta-suave); }
+  .aviso strong { color: var(--alerta); font-weight: 600; }
+
+  .fiabilidad { margin-top: 20px; background: var(--papel); border: 1px solid var(--linea); border-left: 4px solid #8A96A3; border-radius: 6px; padding: 22px 28px; }
+  .fiabilidad h2 { font-size: 18px; margin: 0 0 4px; }
+  .fiabilidad p { margin: 0; font-size: 16px; color: var(--tinta-suave); }
+  .fiabilidad ul { margin: 14px 0 14px; padding-left: 20px; font-size: 16px; }
+  .fiabilidad li { margin: 8px 0; }
+  .fiabilidad li strong { color: var(--tinta); }
+  .fiabilidad .limite { font-size: 15px; border-top: 1px solid var(--linea); padding-top: 12px; margin-top: 4px; }
+  .enlace { font: inherit; background: none; border: none; padding: 0; color: #2B5FA8; text-decoration: underline; cursor: pointer; }
+  .pill { display: inline-block; font-size: 13px; line-height: 1.5; background: #EEF0F3; color: #3B4654; border-radius: 10px; padding: 1px 9px; margin: 2px 6px 2px 0; white-space: nowrap; }
+  .solo { display: flex; align-items: center; gap: 8px; flex-direction: row !important; font-size: 16px !important; color: var(--tinta) !important; }
+  .solo input { width: 18px; height: 18px; }
+
+  /* 2. Tendencia */
+  .grafico { background: var(--papel); border: 1px solid var(--linea); border-radius: 6px; padding: 24px 24px 12px; }
+  .grafico svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+  /* 3. Categorías */
+  .categorias { background: var(--papel); border: 1px solid var(--linea); border-radius: 6px; padding: 12px 28px; }
+  .fila { display: grid; grid-template-columns: 190px 1fr 110px; align-items: center; gap: 18px; padding: 14px 0; }
+  .fila + .fila { border-top: 1px solid var(--linea); }
+  .fila .nombre { font-size: 17px; }
+  .fila .nombre small { display: block; font-size: 14px; color: var(--alerta); font-weight: 600; }
+  .pista { height: 14px; }
+  .relleno { height: 100%; background: var(--barra); border-radius: 2px; min-width: 2px; }
+  .fila.marcada .relleno { background: var(--alerta); }
+  .fila .valor { text-align: right; font-weight: 600; }
+
+  /* 4. Tabla */
+  .filtros { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; margin-bottom: 14px; }
+  .filtros label { display: flex; flex-direction: column; font-size: 15px; color: var(--tinta-suave); gap: 4px; }
+  select {
+    font: inherit; font-size: 16px; color: var(--tinta); background: var(--papel);
+    border: 1px solid #B9C0C8; border-radius: 4px; padding: 8px 12px; min-width: 200px;
+  }
+  .cuenta { margin: 0 0 0 auto; font-size: 16px; color: var(--tinta-suave); }
+  .cuenta strong { color: var(--tinta); }
+  .tabla-caja { background: var(--papel); border: 1px solid var(--linea); border-radius: 6px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 13px 18px; text-align: left; vertical-align: top; }
+  th { font-weight: 600; color: var(--tinta-suave); font-size: 15px; border-bottom: 1px solid var(--linea); white-space: nowrap; }
+  td { border-top: 1px solid var(--linea); }
+  tbody tr:first-child td { border-top: none; }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  td.notas { color: var(--tinta-suave); font-size: 15px; }
+  .falta { color: var(--alerta); font-weight: 600; }
+  th button {
+    font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer;
+  }
+  th button:hover { color: var(--tinta); }
+  th[aria-sort="ascending"] button, th[aria-sort="descending"] button { color: var(--tinta); }
+  .vacio { padding: 28px; color: var(--tinta-suave); }
+
+  :focus-visible { outline: 3px solid #2B5FA8; outline-offset: 2px; }
+
+  @media (max-width: 760px) {
+    main { padding: 32px 16px 56px; }
+    .resumen { grid-template-columns: 1fr; }
+    .dato + .dato { border-left: none; border-top: 1px solid var(--linea); }
+    .fila { grid-template-columns: 1fr 90px; gap: 6px 12px; }
+    .fila .pista { grid-column: 1 / -1; order: 3; }
+    .cuenta { margin-left: 0; width: 100%; }
+    .categorias { padding: 8px 18px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>¿A dónde va nuestro dinero?</h1>
+    <p class="periodo" id="periodo"></p>
+    <p class="vigencia" id="vigencia"></p>
+    <p class="vigencia" id="muestra"><strong>Datos de muestra:</strong> son ficticios y solo sirven para mostrar cómo funciona el panel.</p>
+  </header>
+
+  <div class="resumen" id="resumen"></div>
+  <aside class="fiabilidad" id="fiabilidad" aria-labelledby="t-fiab"></aside>
+
+  <section aria-labelledby="t-tendencia">
+    <h2 id="t-tendencia">Gasto mensual</h2>
+    <p class="nota" id="nota-tendencia"></p>
+    <div class="grafico" id="tendencia"></div>
+  </section>
+
+  <section aria-labelledby="t-categorias">
+    <h2 id="t-categorias">Gasto por categoría</h2>
+    <p class="nota" id="nota-categorias"></p>
+    <div class="categorias" id="categorias"></div>
+  </section>
+
+  <section aria-labelledby="t-gastos">
+    <h2 id="t-gastos">Todos los gastos</h2>
+    <p class="nota">Filtra por categoría o mes. Pulsa «Importe» para ordenar de mayor a menor o al revés.</p>
+    <div class="filtros">
+      <label>Categoría <select id="f-cat"></select></label>
+      <label>Mes <select id="f-mes"></select></label>
+      <label class="solo"><input type="checkbox" id="f-rev"> Solo filas por revisar</label>
+      <p class="cuenta" id="cuenta" aria-live="polite"></p>
+    </div>
+    <div class="tabla-caja">
+      <table>
+        <thead>
+          <tr>
+            <th id="th-fecha" aria-sort="none"><button type="button" id="o-fecha">Fecha</button></th>
+            <th>Proveedor</th>
+            <th>Categoría</th>
+            <th class="num" id="th-imp" aria-sort="none"><button type="button" id="o-imp">Importe</button></th>
+            <th>Notas</th>
+          </tr>
+        </thead>
+        <tbody id="cuerpo"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script id="datos" type="text/plain">Date,Vendor,Category,Amount,Notes
+2026-01-05,Espacio Central,Alquiler de oficinas,1800.00,
+2026-01-03,NubeSoft,Software,89.00,monthly sub
+2026-01-10,Datos Pro,Software,45.00,monthly sub
+2026-01-12,Clic Marketing,Marketing,350.00,
+2026-01-16,Papelería Sol,Material de oficina,74.20,
+2026-01-14,Taxi Rápido,Viajes,24.50,
+2026-01-22,Hotel Mirador,Viajes,310.00,conf travel
+2026-02-05,Espacio Central,Alquiler de oficinas,1800.00,
+2026-02-03,NubeSoft,Software,89.00,monthly sub
+2026-02-10,Datos Pro,Software,45.00,monthly sub
+2026-02-22,Datos Pro,Software,45.00,
+2026-02-12,Clic Marketing,Marketing,420.00,
+2026-02-17,Café Plaza,Comidas y Ocio,38.60,team lunch
+2026-02-10,Hotel Mirador,Viajes,295.00,conf travel
+2026-02-19,Taxi Rápido,Viajes,,receipt missing
+2026-03-05,Espacio Central,Alquiler de oficinas,1800.00,
+2026-03-03,NubeSoft,Software,89.00,monthly sub
+2026-03-10,Datos Pro,Software,45.00,monthly sub
+2026-03-13,Clic Marketing,Marketing,380.00,check w/ finance
+2026-03-18,Papelería Sol,Material de oficina,112.50,
+2026-03-12,Aerolínea Azul,Viajes,240.00,conf travel
+2026-03-13,Taxi Rápido,Viajes,31.40,reimbursed?
+2026-04-05,Espacio Central,Alquiler de oficinas,1800.00,
+2026-04-03,NubeSoft,Software,89.00,monthly sub
+2026-04-10,Datos Pro,Software,45.00,monthly sub
+2026-04-14,Clic Marketing,Marketing,400.00,
+2026-04-09,Papelería Sol,Material de oficina,63.80,
+2026-04-21,Café Plaza,Comidas y Ocio,52.00,client lunch
+2026-04-08,Hotel Mirador,Viajes,330.00,
+2026-04-16,Taxi Rápido,Viajes,22.75,
+2026-05-05,Espacio Central,Alquiler de oficinas,1800.00,
+2026-05-03,NubeSoft,Software,89.00,monthly sub
+2026-05-10,Datos Pro,Software,45.00,monthly sub
+2026-05-13,Clic Marketing,Marketing,360.00,
+2026-05-15,Café Plaza,Comidas y Ocio,44.30,
+2026-05-09,Taxi Rápido,Viajes,27.10,
+2026-05-20,Hotel Mirador,Viajes,285.00,reimbursed?
+2026-06-05,Espacio Central,Alquiler de oficinas,1800.00,renewal
+2026-06-03,NubeSoft,Software,89.00,monthly sub
+2026-06-10,Datos Pro,Software,45.00,monthly sub
+2026-06-12,Clic Marketing,Marketing,410.00,
+2026-06-18,Papelería Sol,Material de oficina,91.00,check w/ finance
+2026-06-03,Aerolínea Azul,Viajes,410.00,conf travel
+2026-06-10,Hotel Mirador,Viajes,560.00,conf travel
+2026-06-10,Hotel Mirador,Viajes,548.00,
+2026-06-11,Taxi Rápido,Viajes,36.80,
+2026-06-24,Aerolínea Azul,Viajes,465.00,</script>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Reglas de alerta (cámbialas solo aquí) ---------- */
+  var UMBRAL_PORCENTAJE = 0.25;   // sube más de un 25 %
+  var UMBRAL_IMPORTE = 200;       // y más de 200 $
+
+  var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  var MES_CORTO = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+
+  /* ---------- Formato ---------- */
+  function miles(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+  function d0(n) { return miles(String(Math.round(n))) + " $"; }
+  function d2(n) { var p = Math.abs(n).toFixed(2).split("."); return (n < 0 ? "-" : "") + miles(p[0]) + "," + p[1] + " $"; }
+  function pct(x) { return (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + " %"; }
+  function nombreMes(k) { var p = k.split("-"); return MESES[+p[1] - 1]; }
+  function etiquetaMes(k) { var p = k.split("-"); return MESES[+p[1] - 1] + " " + p[0]; }
+  function fechaCorta(f) { var p = f.split("-"); return p[2] + "/" + p[1] + "/" + p[0]; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function $(id) { return document.getElementById(id); }
+
+  /* ---------- Lectura del CSV ---------- */
+  function parseCSV(text) {
+    var rows = [], row = [], cur = "", q = false, i, c;
+    text = text.replace(/^\uFEFF/, "");
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else { q = false; } }
+        else { cur += c; }
+      } else if (c === '"') { q = true; }
+      else if (c === ",") { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cur); cur = "";
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+      } else { cur += c; }
+    }
+    if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+    return rows;
+  }
+
+  var ALIAS = {
+    fecha: ["date", "fecha"], prov: ["vendor", "proveedor"], cat: ["category", "categoría", "categoria"],
+    imp: ["amount", "importe"], notas: ["notes", "notas"]
+  };
+  function col(head, key) {
+    for (var i = 0; i < head.length; i++) {
+      if (ALIAS[key].indexOf(head[i].trim().toLowerCase()) !== -1) return i;
+    }
+    return -1;
+  }
+
+  var tabla = parseCSV($("datos").textContent);
+  var cab = tabla.shift() || [];
+  var ix = { fecha: col(cab, "fecha"), prov: col(cab, "prov"), cat: col(cab, "cat"), imp: col(cab, "imp"), notas: col(cab, "notas") };
+  var gastos = tabla.map(function (r) {
+    var raw = ix.imp >= 0 ? (r[ix.imp] || "").trim() : "";
+    var n = raw === "" ? null : parseFloat(raw);
+    return {
+      fecha: (r[ix.fecha] || "").trim(),
+      prov: (r[ix.prov] || "").trim(),
+      cat: (r[ix.cat] || "").trim() || "Sin categoría",
+      imp: (n === null || isNaN(n)) ? null : n,
+      notas: ix.notas >= 0 ? (r[ix.notas] || "").trim() : ""
+    };
+  }).filter(function (g) { return /^\d{4}-\d{2}-\d{2}$/.test(g.fecha); });
+
+  if (!gastos.length) {
+    $("periodo").textContent = "No se encontraron gastos en el archivo de datos.";
+    return;
+  }
+
+  /* ---------- Cálculos ---------- */
+  var meses = [];
+  (function () {
+    var ks = gastos.map(function (g) { return g.fecha.slice(0, 7); }).sort();
+    var a = ks[0].split("-"), b = ks[ks.length - 1].split("-");
+    var y = +a[0], m = +a[1];
+    while (y < +b[0] || (y === +b[0] && m <= +b[1])) {
+      meses.push(y + "-" + (m < 10 ? "0" : "") + m);
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  })();
+
+  var porMesCat = {}, totMes = {}, cats = {}, total = 0, sinImporte = 0;
+  meses.forEach(function (m) { porMesCat[m] = {}; totMes[m] = 0; });
+  gastos.forEach(function (g) {
+    if (g.imp === null) { sinImporte++; return; }
+    var m = g.fecha.slice(0, 7);
+    porMesCat[m][g.cat] = (porMesCat[m][g.cat] || 0) + g.imp;
+    totMes[m] += g.imp;
+    cats[g.cat] = (cats[g.cat] || 0) + g.imp;
+    total += g.imp;
+  });
+
+  var ult = meses[meses.length - 1];
+  var ant = meses.length > 1 ? meses[meses.length - 2] : null;
+
+  var varTotal = null, difTotal = 0, alertaTotal = false;
+  if (ant && totMes[ant] > 0) {
+    difTotal = totMes[ult] - totMes[ant];
+    varTotal = difTotal / totMes[ant];
+    alertaTotal = varTotal > UMBRAL_PORCENTAJE && difTotal > UMBRAL_IMPORTE;
+  }
+
+  var info = {};
+  Object.keys(cats).forEach(function (c) {
+    var u = porMesCat[ult][c] || 0, a = ant ? (porMesCat[ant][c] || 0) : 0;
+    var dif = u - a, p = a > 0 ? dif / a : null;
+    var marcada = !!ant && dif > UMBRAL_IMPORTE && (p === null || p > UMBRAL_PORCENTAJE);
+    info[c] = { ult: u, ant: a, dif: dif, pct: p, marcada: marcada };
+  });
+
+  var mayor = null;
+  if (ant) {
+    Object.keys(info).forEach(function (c) {
+      if (info[c].dif > 0 && (mayor === null || info[c].dif > info[mayor].dif)) mayor = c;
+    });
+  }
+
+  /* ---------- Cabecera y resumen ---------- */
+  $("periodo").textContent = "Gastos de " + MESES[+meses[0].split("-")[1] - 1] + " " + meses[0].split("-")[0] +
+    (meses.length > 1 ? " a " + etiquetaMes(ult) : "") + " · " + gastos.length + " gastos";
+
+  (function () {
+    var fs = gastos.map(function (g) { return g.fecha; }).sort();
+    $("vigencia").textContent = "Datos hasta " + nombreMes(ult) + " de " + ult.split("-")[0] + " · último gasto registrado el " + fechaCorta(fs[fs.length - 1]);
+  })();
+
+  var h = "";
+  h += '<div class="dato"><p class="etiqueta">Gasto total del periodo</p><p class="cifra">' + d0(total) + '</p>' +
+       '<p class="detalle">' + meses.length + (meses.length === 1 ? " mes" : " meses") + '</p></div>';
+
+  if (varTotal !== null) {
+    var cls, flecha, palabra;
+    if (alertaTotal) { cls = "alerta"; flecha = "▲"; palabra = "Sube mucho"; }
+    else if (varTotal > 0.05) { cls = "mal"; flecha = "▲"; palabra = "Sube"; }
+    else if (varTotal < -0.05) { cls = "bien"; flecha = "▼"; palabra = "Baja"; }
+    else { cls = "neutro"; flecha = "▬"; palabra = "Estable"; }
+    h += '<div class="dato ' + cls + '"><p class="etiqueta">' + cap(nombreMes(ult)) + ' frente a ' + nombreMes(ant) + '</p>' +
+         '<p class="cifra"><span class="flecha" aria-hidden="true">' + flecha + '</span>' + pct(varTotal) + '</p>' +
+         '<p class="palabra">' + palabra + '</p>' +
+         '<p class="detalle">' + d0(totMes[ant]) + ' → ' + d0(totMes[ult]) + '</p></div>';
+  } else {
+    h += '<div class="dato"><p class="etiqueta">Variación frente al mes anterior</p><p class="cifra">—</p><p class="detalle">Hace falta más de un mes de datos</p></div>';
+  }
+
+  if (mayor) {
+    var im = info[mayor];
+    h += '<div class="dato' + (im.marcada ? " alerta" : "") + '"><p class="etiqueta">Categoría que más crece</p>' +
+         '<p class="cifra">' + esc(mayor) + '</p>' +
+         '<p class="detalle">' + (im.marcada ? "▲ " : "") + (im.pct === null ? "nueva este mes" : pct(im.pct)) + ' · ' + d0(im.ant) + ' → ' + d0(im.ult) + '</p></div>';
+  } else {
+    h += '<div class="dato"><p class="etiqueta">Categoría que más crece</p><p class="cifra">Ninguna</p><p class="detalle">Ninguna categoría subió frente al mes anterior</p></div>';
+  }
+  $("resumen").innerHTML = h;
+
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  /* ---------- Fiabilidad: qué conviene revisar ---------- */
+  var ETIQ = { dup: "Posible repetido", reemb: "¿Reembolsado?", fin: "Confirmar con finanzas", recibo: "Falta recibo" };
+  function marcar(g, k) { if (g.rev.indexOf(k) === -1) g.rev.push(k); }
+  gastos.forEach(function (g) {
+    g.rev = [];
+    var n = g.notas.toLowerCase();
+    if (/reimbursed|reembols/.test(n)) marcar(g, "reemb");
+    if (/check w\/ finance|finanzas/.test(n)) marcar(g, "fin");
+    if (/receipt|recibo/.test(n)) marcar(g, "recibo");
+  });
+  (function () {
+    var grupos = {};
+    gastos.forEach(function (g) { var k = g.prov.toLowerCase() + "|" + g.fecha.slice(0, 7); (grupos[k] = grupos[k] || []).push(g); });
+    Object.keys(grupos).forEach(function (k) {
+      var L = grupos[k], i, j, x, y, igualDia, parecido;
+      for (i = 0; i < L.length; i++) for (j = i + 1; j < L.length; j++) {
+        x = L[i]; y = L[j];
+        igualDia = x.fecha === y.fecha;
+        parecido = x.imp !== null && y.imp !== null && Math.abs(x.imp - y.imp) <= 0.01 * Math.max(x.imp, y.imp);
+        if (igualDia || parecido) { marcar(x, "dup"); marcar(y, "dup"); }
+      }
+    });
+  })();
+
+  function conMotivo(k) { return gastos.filter(function (g) { return g.rev.indexOf(k) !== -1; }); }
+  function suma(l) { return l.reduce(function (s, g) { return s + (g.imp || 0); }, 0); }
+  function filas(n) { return n + (n === 1 ? " fila" : " filas"); }
+  function parte(m) {
+    if (!m || !totMes[m]) return null;
+    var l = gastos.filter(function (g) { return g.fecha.slice(0, 7) === m && g.rev.length; });
+    return { n: l.length, s: suma(l), p: suma(l) / totMes[m] };
+  }
+
+  (function () {
+    var li = [];
+    var faltan = gastos.filter(function (g) { return g.imp === null; });
+    if (faltan.length) {
+      var ms = faltan.map(function (g) { return nombreMes(g.fecha.slice(0, 7)); }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      li.push("<strong>" + faltan.length + (faltan.length === 1 ? " gasto sin importe" : " gastos sin importe") + "</strong>: no se suma" + (faltan.length === 1 ? "" : "n") +
+        ", así que el total de " + ms.join(" y ") + " queda por debajo del real.");
+    }
+    var dup = conMotivo("dup");
+    if (dup.length) li.push("<strong>" + filas(dup.length) + " podrían estar repetidas</strong> (mismo proveedor y mismo día, o importe casi igual dentro del mismo mes): " + d0(suma(dup)) + " en total. Si lo están, el gasto real es menor.");
+    var re = conMotivo("reemb");
+    if (re.length) li.push("<strong>" + filas(re.length) + " con la nota «reimbursed?»</strong>: " + d0(suma(re)) + " en total. Si ya se reembolsaron, el gasto real es menor.");
+    var fi = conMotivo("fin");
+    if (fi.length) li.push("<strong>" + filas(fi.length) + " con la nota «check w/ finance»</strong>: " + d0(suma(fi)) + " en total, pendientes de confirmar.");
+
+    var pu = parte(ult), pa = parte(ant);
+    if (pu && pu.n) li.push("En conjunto, las filas por revisar suman " + d0(pu.s) + " en " + nombreMes(ult) + " (" + Math.round(pu.p * 100) + " % de su gasto)" +
+      (pa && pa.n ? " y " + d0(pa.s) + " en " + nombreMes(ant) + " (" + Math.round(pa.p * 100) + " %)" : "") + ". Esa es la parte de la comparación que podría cambiar.");
+
+    if (mayor && info[mayor].marcada) {
+      var nU = gastos.filter(function (g) { return g.cat === mayor && g.fecha.slice(0, 7) === ult; }).length;
+      var nA = gastos.filter(function (g) { return g.cat === mayor && g.fecha.slice(0, 7) === ant; }).length;
+      var vals = meses.map(function (m) { return porMesCat[m][mayor] || 0; });
+      li.push("La subida de «" + esc(mayor) + "» se apoya en pocos gastos (" + nU + " en " + nombreMes(ult) + " frente a " + nA + " en " + nombreMes(ant) +
+        "). Mes a mes ha oscilado entre " + d0(Math.min.apply(null, vals)) + " y " + d0(Math.max.apply(null, vals)) + ": un salto grande no siempre indica un cambio de tendencia.");
+    }
+
+    if (ultFechasMax()) li.push(ultFechasMax());
+
+    function ultFechasMax() {
+      var fs = gastos.filter(function (g) { return g.fecha.slice(0, 7) === ult; }).map(function (g) { return g.fecha; }).sort();
+      if (!fs.length) return "";
+      var pp = ult.split("-"), dias = new Date(+pp[0], +pp[1], 0).getDate(), ud = +fs[fs.length - 1].slice(8);
+      return ud < dias ? "<strong>" + cap(nombreMes(ult)) + " no está cerrado en los datos</strong>: el último gasto es del día " + ud + " de " + dias + ". Si faltan gastos de los últimos días, su total y la variación subirán." : "";
+    }
+
+    var rev = gastos.filter(function (g) { return g.rev.length; }).length;
+    var h2 = '<h2 id="t-fiab">Qué conviene saber antes de fiarte de estas cifras</h2>';
+    if (li.length) {
+      h2 += '<ul>' + li.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+      if (rev) h2 += '<p><button type="button" class="enlace" id="ver-rev">Ver las ' + rev + ' filas por revisar en la tabla</button></p>';
+    } else {
+      h2 += "<p>No se detectaron filas dudosas en este archivo.</p>";
+    }
+    h2 += '<p class="limite">El panel solo detecta importes vacíos, posibles repetidos y notas con dudas. No puede saber si falta algún gasto en el archivo.</p>';
+    $("fiabilidad").innerHTML = h2;
+  })();
+
+  /* ---------- Tendencia ---------- */
+  (function () {
+    var serieTot = meses.map(function (m) { return totMes[m]; });
+    var serieCat = mayor ? meses.map(function (m) { return porMesCat[m][mayor] || 0; }) : null;
+    var maxV = Math.max.apply(null, serieTot);
+    var tope = maxV > 2000 ? Math.ceil(maxV / 1000) * 1000 : Math.max(100, Math.ceil(maxV / 100) * 100);
+    var W = 780, H = 300, L = 58, R = 170, T = 38, B = 42;
+    var iw = W - L - R, ih = H - T - B, n = meses.length;
+    function x(i) { return L + 30 + (n === 1 ? (iw - 60) / 2 : i * (iw - 60) / (n - 1)); }
+    function y(v) { return T + ih - (v / tope) * ih; }
+    function ruta(s) { return s.map(function (v, i) { return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); }).join(" "); }
+
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gasto total por mes' + (mayor ? " y gasto mensual de " + esc(mayor) : "") + '">';
+    [0, tope / 2, tope].forEach(function (v) {
+      s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#E6E9ED" stroke-width="1"/>';
+      s += '<text x="' + (L - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="13" fill="#5A6674">' + d0(v) + '</text>';
+    });
+    meses.forEach(function (m, i) {
+      var p = m.split("-"), et = MES_CORTO[+p[1] - 1] + ((i === 0 || +p[1] === 1) ? " " + p[0].slice(2) : "");
+      s += '<text x="' + x(i) + '" y="' + (H - 14) + '" text-anchor="middle" font-size="13" fill="#5A6674">' + et + '</text>';
+    });
+
+    var marc = !!(mayor && info[mayor].marcada);
+    var colorCat = marc ? "#B3261E" : "#6C7885";
+    if (serieCat) {
+      var ancho = Math.min(34, iw / Math.max(n, 1) * 0.5);
+      serieCat.forEach(function (v, i) {
+        var ultima = i === n - 1, alto = Math.max(0, y(0) - y(v));
+        var rel = marc ? (ultima ? "#B3261E" : "#E6B1AC") : (ultima ? "#7D8996" : "#CDD3DA");
+        s += '<rect x="' + (x(i) - ancho / 2).toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + ancho.toFixed(1) + '" height="' + alto.toFixed(1) + '" fill="' + rel + '"><title>' + esc(mayor) + ", " + etiquetaMes(meses[i]) + ": " + d0(v) + '</title></rect>';
+      });
+    }
+    s += '<path d="' + ruta(serieTot) + '" fill="none" stroke="#1B2430" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
+    serieTot.forEach(function (v, i) {
+      s += '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="4" fill="#1B2430"><title>Total, ' + etiquetaMes(meses[i]) + ": " + d0(v) + '</title></circle>';
+      if (i < n - 1) s += '<text x="' + x(i) + '" y="' + (y(v) - 22) + '" text-anchor="middle" font-size="13" fill="#5A6674" stroke="#fff" stroke-width="3" paint-order="stroke">' + d0(v) + '</text>';
+    });
+
+    /* Etiquetas al final: total (línea) y categoría (columna) */
+    var yt = y(serieTot[n - 1]), yc = serieCat ? y(serieCat[n - 1]) : null;
+    if (yc !== null && Math.abs(yt - yc) < 18) { if (yt <= yc) { yt -= 9; yc += 9; } else { yt += 9; yc -= 9; } }
+    var xl = x(n - 1) + 28;
+    s += '<text x="' + xl + '" y="' + (yt + 4) + '" font-size="14" font-weight="700" fill="#1B2430">Total ' + d0(serieTot[n - 1]) + '</text>';
+    if (serieCat) s += '<text x="' + xl + '" y="' + (yc + 4) + '" font-size="14" font-weight="700" fill="' + colorCat + '">' + esc(mayor) + ' ' + d0(serieCat[n - 1]) + '</text>';
+    s += '</svg>';
+    $("tendencia").innerHTML = s;
+    $("nota-tendencia").textContent = mayor
+      ? "Línea oscura: gasto total de cada mes. Columnas: " + mayor + ", la categoría que más crece."
+      : "Línea oscura: gasto total de cada mes.";
+  })();
+
+  /* ---------- Categorías ---------- */
+  (function () {
+    var orden = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; });
+    var max = cats[orden[0]] || 1, h = "";
+    orden.forEach(function (c) {
+      var i = info[c], m = i.marcada;
+      h += '<div class="fila' + (m ? " marcada" : "") + '"><div class="nombre">' + esc(c) +
+        (m ? '<small>▲ ' + (i.pct === null ? "nueva" : pct(i.pct)) + ' en ' + nombreMes(ult) + '</small>' : '') +
+        '</div><div class="pista"><div class="relleno" style="width:' + (cats[c] / max * 100).toFixed(1) + '%"></div></div>' +
+        '<div class="valor">' + d0(cats[c]) + '</div></div>';
+    });
+    $("categorias").innerHTML = h;
+    var marcadas = orden.filter(function (c) { return info[c].marcada; });
+    $("nota-categorias").textContent = "Total del periodo, de mayor a menor." +
+      (marcadas.length ? " En rojo: categorías que subieron de forma inusual en " + nombreMes(ult) + " (más de " + Math.round(UMBRAL_PORCENTAJE * 100) + " % y más de " + d0(UMBRAL_IMPORTE) + " frente a " + nombreMes(ant) + ")." : "");
+  })();
+
+  /* ---------- Tabla ---------- */
+  var fCat = $("f-cat"), fMes = $("f-mes");
+  fCat.innerHTML = '<option value="">Todas las categorías</option>' +
+    Object.keys(cats).concat(gastos.some(function (g) { return !(g.cat in cats); }) ? ["Sin categoría"] : [])
+      .filter(function (v, i, a) { return a.indexOf(v) === i; })
+      .sort(function (a, b) { return a.localeCompare(b, "es"); })
+      .map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join("");
+  fMes.innerHTML = '<option value="">Todos los meses</option>' +
+    meses.slice().reverse().map(function (m) { return '<option value="' + m + '">' + cap(etiquetaMes(m)) + '</option>'; }).join("");
+
+  var orden = { clave: "fecha", dir: "desc" };
+
+  function pintarTabla() {
+    var c = fCat.value, m = fMes.value;
+    var soloRev = $("f-rev").checked;
+    var lista = gastos.filter(function (g) { return (!c || g.cat === c) && (!m || g.fecha.slice(0, 7) === m) && (!soloRev || g.rev.length || g.imp === null); });
+    lista.sort(function (a, b) {
+      if (orden.clave === "imp") {
+        if (a.imp === null && b.imp === null) return 0;
+        if (a.imp === null) return 1;
+        if (b.imp === null) return -1;
+        return orden.dir === "desc" ? b.imp - a.imp : a.imp - b.imp;
+      }
+      return orden.dir === "desc" ? (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0) : (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
+    });
+    var suma = 0, faltan = 0;
+    lista.forEach(function (g) { if (g.imp === null) faltan++; else suma += g.imp; });
+    $("cuenta").innerHTML = "<strong>" + lista.length + (lista.length === 1 ? " gasto" : " gastos") + "</strong> · " + d2(suma) +
+      (faltan ? " · " + faltan + " sin importe" : "");
+
+    if (!lista.length) {
+      $("cuerpo").innerHTML = '<tr><td colspan="5" class="vacio">No hay gastos con esos filtros. Prueba con «Todas las categorías» o «Todos los meses».</td></tr>';
+    } else {
+      $("cuerpo").innerHTML = lista.map(function (g) {
+        return "<tr><td>" + fechaCorta(g.fecha) + "</td><td>" + esc(g.prov) + "</td><td>" + esc(g.cat) + "</td>" +
+          '<td class="num">' + (g.imp === null ? '<span class="falta">Falta importe</span>' : d2(g.imp)) + "</td>" +
+          '<td class="notas">' + esc(g.notas) + (g.notas && g.rev.length ? "<br>" : "") + g.rev.map(function (k) { return '<span class="pill">' + ETIQ[k] + "</span>"; }).join("") + "</td></tr>";
+      }).join("");
+    }
+    $("th-fecha").setAttribute("aria-sort", orden.clave === "fecha" ? (orden.dir === "desc" ? "descending" : "ascending") : "none");
+    $("th-imp").setAttribute("aria-sort", orden.clave === "imp" ? (orden.dir === "desc" ? "descending" : "ascending") : "none");
+    $("o-fecha").textContent = "Fecha" + (orden.clave === "fecha" ? (orden.dir === "desc" ? " ↓" : " ↑") : "");
+    $("o-imp").textContent = "Importe" + (orden.clave === "imp" ? (orden.dir === "desc" ? " ↓" : " ↑") : "");
+  }
+
+  function ordenarPor(clave) {
+    if (orden.clave === clave) orden.dir = orden.dir === "desc" ? "asc" : "desc";
+    else { orden.clave = clave; orden.dir = "desc"; }
+    pintarTabla();
+  }
+  $("o-fecha").addEventListener("click", function () { ordenarPor("fecha"); });
+  $("o-imp").addEventListener("click", function () { ordenarPor("imp"); });
+  fCat.addEventListener("change", pintarTabla);
+  fMes.addEventListener("change", pintarTabla);
+  $("f-rev").addEventListener("change", pintarTabla);
+  var ver = $("ver-rev");
+  if (ver) ver.addEventListener("click", function () {
+    $("f-rev").checked = true; fCat.value = ""; fMes.value = ""; pintarTabla();
+    $("t-gastos").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  pintarTabla();
+})();
+</script>
+</body>
+</html>
